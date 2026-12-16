@@ -62,17 +62,25 @@ def _evaluate_record(
             sla_breached = True
             reasons.append(f"Delivery late by {variance_hours:.2f}h past promised_by")
 
+    warning_threshold = config.dwell_warning_hours
+    critical_threshold = config.dwell_critical_hours
+    if config.sla_aware_alerts:
+        warning_threshold = max(warning_threshold, record.sla_target_hours)
+        critical_threshold = max(critical_threshold, record.sla_target_hours)
+
     severity: SeverityLevel = "ok"
-    if dwell_hours >= config.dwell_critical_hours:
+    if dwell_hours >= critical_threshold and (
+        not config.sla_aware_alerts or dwell_hours > effective_sla_limit
+    ):
         severity = "critical"
-        reasons.append(
-            f"Critical dwell >= {config.dwell_critical_hours:.2f}h threshold"
-        )
+        reasons.append(f"Critical dwell >= {critical_threshold:.2f}h threshold")
     elif sla_breached:
         severity = "breach"
-    elif dwell_hours >= config.dwell_warning_hours:
+    elif dwell_hours >= warning_threshold and (
+        not config.sla_aware_alerts or dwell_hours > effective_sla_limit
+    ):
         severity = "warning"
-        reasons.append(f"Warning dwell >= {config.dwell_warning_hours:.2f}h threshold")
+        reasons.append(f"Warning dwell >= {warning_threshold:.2f}h threshold")
 
     return ShipmentFinding(
         shipment_id=record.shipment_id,
