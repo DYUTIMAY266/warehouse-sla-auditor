@@ -16,6 +16,7 @@ class AuditConfig(BaseModel):
     dwell_warning_hours: float = Field(default=24.0, gt=0.0)
     dwell_critical_hours: float = Field(default=48.0, gt=0.0)
     sla_grace_minutes: float = Field(default=0.0, ge=0.0)
+    sla_aware_alerts: bool = True
 
     @model_validator(mode="after")
     def _validate_thresholds(self) -> AuditConfig:

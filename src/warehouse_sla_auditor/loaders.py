@@ -52,7 +52,9 @@ def _normalize_timestamp(value: Any) -> str | None:
     return text
 
 
-def _map_row_by_preset(row: dict[str, Any], preset: PresetName) -> dict[str, Any]:
+def _map_row_by_preset(
+    row: dict[str, Any], preset: PresetName, same_day_sla_hours: float = 12.0
+) -> dict[str, Any]:
     if preset == "canonical":
         payload: dict[str, Any] = {
             "shipment_id": _parse_optional_str(row.get("shipment_id")) or "",
@@ -74,7 +76,10 @@ def _map_row_by_preset(row: dict[str, Any], preset: PresetName) -> dict[str, Any
         if raw_days is not None:
             try:
                 parsed_days = float(raw_days)
-                sla_hours = parsed_days * 24.0 if parsed_days > 0 else 24.0
+                if parsed_days > 0:
+                    sla_hours = parsed_days * 24.0
+                elif parsed_days == 0:
+                    sla_hours = same_day_sla_hours
             except ValueError:
                 sla_hours = 24.0
 
@@ -107,12 +112,33 @@ def _map_row_by_preset(row: dict[str, Any], preset: PresetName) -> dict[str, Any
     }
 
 
-def load_shipments_csv_with_preset(
+def dedupe_shipment_records(
+    records: list[ShipmentRecord],
+) -> tuple[list[ShipmentRecord], int]:
+    """Keep the first record per shipment_id and count collapsed duplicates."""
+    unique_records: list[ShipmentRecord] = []
+    seen_ids: set[str] = set()
+    collapsed = 0
+    for record in records:
+        if record.shipment_id in seen_ids:
+            collapsed += 1
+            continue
+        seen_ids.add(record.shipment_id)
+        unique_records.append(record)
+    return unique_records, collapsed
+
+
+def load_shipments_csv_with_preset_stats(
     path: Path,
     preset: PresetName = "canonical",
     quarantine_invalid: bool = False,
-) -> tuple[list[ShipmentRecord], list[dict[str, Any]]]:
-    """Load CSV shipments using a schema preset, optionally quarantining invalid rows."""
+    dedupe_by_shipment: bool = False,
+    same_day_sla_hours: float = 12.0,
+) -> tuple[list[ShipmentRecord], list[dict[str, Any]], int]:
+    """Load CSV shipments and also return the count of collapsed duplicate rows."""
+    if same_day_sla_hours <= 0:
+        raise LoadError("same_day_sla_hours must be greater than 0")
+
     resolved = path.resolve()
     if not resolved.exists() or not resolved.is_file():
         raise LoadError(f"Shipment CSV file not found: {resolved}")
@@ -126,7 +152,9 @@ def load_shipments_csv_with_preset(
             raise LoadError(f"CSV file is missing a header row: {resolved}")
 
         for idx, row in enumerate(reader, start=2):
-            payload = _map_row_by_preset(row, preset)
+            payload = _map_row_by_preset(
+                row, preset, same_day_sla_hours=same_day_sla_hours
+            )
             try:
                 records.append(ShipmentRecord.model_validate(payload))
             except ValidationError as exc:
@@ -143,6 +171,28 @@ def load_shipments_csv_with_preset(
                         f"Invalid shipment row at line {idx}: {exc}"
                     ) from exc
 
+    duplicates_collapsed = 0
+    if dedupe_by_shipment:
+        records, duplicates_collapsed = dedupe_shipment_records(records)
+
+    return records, quarantined, duplicates_collapsed
+
+
+def load_shipments_csv_with_preset(
+    path: Path,
+    preset: PresetName = "canonical",
+    quarantine_invalid: bool = False,
+    dedupe_by_shipment: bool = False,
+    same_day_sla_hours: float = 12.0,
+) -> tuple[list[ShipmentRecord], list[dict[str, Any]]]:
+    """Load CSV shipments using a schema preset, optionally quarantining invalid rows."""
+    records, quarantined, _ = load_shipments_csv_with_preset_stats(
+        path=path,
+        preset=preset,
+        quarantine_invalid=quarantine_invalid,
+        dedupe_by_shipment=dedupe_by_shipment,
+        same_day_sla_hours=same_day_sla_hours,
+    )
     return records, quarantined
 
 
