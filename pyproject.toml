@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,7 @@ name = "warehouse-sla-auditor"
 version = "0.1.0"
 description = "Deterministic CLI and Pydantic engine for auditing warehouse dwell times, carrier bottlenecks, and shipment SLA breaches"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = [
     "pydantic>=2.0",
     "typer>=0.12.0",
