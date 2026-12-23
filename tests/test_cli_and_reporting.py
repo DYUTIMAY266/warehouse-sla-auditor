@@ -99,3 +99,26 @@ def test_cli_audit_command_md_and_json(tmp_path: Path) -> None:
     content = out_md.read_text(encoding="utf-8")
     assert "Safexpress" in content
     assert "SHP-2" in content
+
+
+def test_cli_invalid_reference_time_exits_code_2(tmp_path: Path) -> None:
+    """A malformed --reference-time exits cleanly with code 2 and a stderr message."""
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text(
+        "shipment_id,warehouse_id,carrier,arrived_at,dispatched_at,sla_target_hours\n"
+        "SHP-1,WH-01,BlueDart,2026-12-15T00:00:00Z,2026-12-15T10:00:00Z,24\n",
+        encoding="utf-8",
+    )
+    result = runner.invoke(
+        app,
+        [
+            "audit",
+            str(csv_file),
+            "--format",
+            "md",
+            "--reference-time",
+            "not-a-timestamp",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "must be a valid ISO-8601 timestamp" in result.stderr
