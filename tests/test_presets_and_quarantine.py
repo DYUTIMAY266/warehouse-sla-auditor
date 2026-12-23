@@ -58,3 +58,22 @@ def test_olist_preset_cli_with_quarantine_output(tmp_path: Path) -> None:
     assert out_md.exists()
     assert quarantine_csv.exists()
     assert "ORD-SKEW" in quarantine_csv.read_text(encoding="utf-8")
+
+
+def test_unparseable_timestamp_quarantined(tmp_path: Path) -> None:
+    """An unparseable timestamp is quarantined rather than leaking raw text."""
+    csv_file = tmp_path / "bad_ts.csv"
+    csv_file.write_text(
+        "shipment_id,warehouse_id,carrier,arrived_at,dispatched_at,sla_target_hours\n"
+        "SHP-1,WH-A,Delhivery,not-a-timestamp,2026-12-20T12:00:00Z,24\n"
+        "SHP-2,WH-B,Safexpress,2026-12-20T08:00:00Z,,24\n",
+        encoding="utf-8",
+    )
+    records, quarantined = load_shipments_csv_with_preset(
+        csv_file, preset="canonical", quarantine_invalid=True
+    )
+    # Only the valid row is loaded; the bad-timestamp row is quarantined.
+    assert len(records) == 1
+    assert records[0].shipment_id == "SHP-2"
+    assert len(quarantined) == 1
+    assert quarantined[0]["shipment_id"] == "SHP-1"

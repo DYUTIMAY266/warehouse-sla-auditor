@@ -49,7 +49,7 @@ def _normalize_timestamp(value: Any) -> str | None:
             return datetime.strptime(text, fmt).isoformat()
         except ValueError:
             continue
-    return text
+    return None
 
 
 def _map_row_by_preset(

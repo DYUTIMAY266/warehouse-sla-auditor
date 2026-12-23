@@ -31,6 +31,42 @@ python -m venv .venv
 
 Invalid rows (missing fields, clock skew, parse errors) are written to the quarantine file for later inspection.
 
+## CLI Output Example (verified)
+
+The following is real terminal output captured by running the CLI against a small
+3-row CSV fixture with `--reference-time 2026-12-22T00:00:00Z`:
+
+```text
+# Warehouse SLA Audit Report
+
+## Executive Summary
+
+| Metric | Value |
+| :--- | ---: |
+| Total Shipments | 3 |
+| SLA Breaches | 1 (33.33%) |
+| Critical Dwell Alerts | 1 |
+| Warning Dwell Alerts | 0 |
+| Avg Dwell (hrs) | 30.17 |
+| Max Dwell (hrs) | 86.00 |
+
+## Carrier Bottlenecks
+
+| Carrier | Shipments | Breached | Breach Rate | Avg Dwell (h) | P95 Dwell (h) | Critical |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Safexpress | 1 | 1 | 100.00% | 86.00 | 86.00 | 1 |
+| Delhivery | 1 | 0 | 0.00% | 4.00 | 4.00 | 0 |
+| BlueDart | 1 | 0 | 0.00% | 0.50 | 0.50 | 0 |
+
+## Top 1 SLA Breaches / Critical Dwell
+
+| Shipment ID | Warehouse | Carrier | Dwell (h) | Severity | Reasons |
+| :--- | :--- | :--- | ---: | :--- | :--- |
+| SHP-200 | WH-B | Safexpress | 86.00 | critical | Dwell 86.00h exceeded SLA limit 24.00h; Critical dwell >= 48.00h threshold |
+```
+
+The open shipment `SHP-200` (no `dispatched_at`) is correctly flagged critical at 86h dwell; `SHP-100` and `SHP-300` pass.
+
 ## Real-World Stress Test (DataCo Supply Chain)
 
 The DataCo Supply Chain dataset stores one row per order line item, repeats the same `Order Id`, `order date (DateOrders)`, and `shipping date (DateOrders)` across those items, and encodes `Same Day` as `Days for shipment (scheduled) == 0`.
@@ -39,7 +75,7 @@ The DataCo Supply Chain dataset stores one row per order line item, repeats the 
 .\.venv\Scripts\warehouse-sla-auditor.exe audit data\raw\DataCoSupplyChainDataset.csv --preset dataco --dedupe-by-shipment --same-day-sla-hours 8 --quarantine-out reports\dataco_v11_quarantine.csv --format md --out reports\dataco_v11_audit.md
 ```
 
-Results on the 180,519-row CSV (95.9 MB):
+Results below are from an external benchmark run on the public DataCo Supply Chain dataset (180,519 rows, 95.9 MB), separate from the small bundled fixture:
 
 | Metric | v1.0.0 (line-item grain) | v1.1.0 (order grain + SLA-aware alerts) |
 | :--- | ---: | ---: |
@@ -76,3 +112,10 @@ Run the benchmark locally:
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe scripts\benchmark.py
 ```
+
+## Design Decisions & Known Limitations
+
+- **First-row order-grain deduplication**: `--dedupe-by-shipment` collapses rows by the first-seen `shipment_id` (order grain). It does not model partial split shipments that share the same Order ID but represent distinct physical parcels.
+- **Single-threaded in-memory CSV loader**: Suitable for datasets up to roughly 500k rows; very large files would need a streaming engine such as DuckDB or Polars.
+- **Wall-clock default for open shipments**: Omitting `--reference-time` falls back to `datetime.now(UTC)` for undispatched shipments, so reproducible runs should pass `--reference-time` explicitly.
+- **Deterministic Pydantic v2 validation**: Chronology (`dispatched_at`/`delivered_at` not before `arrived_at`) and threshold (`critical >= warning`) are enforced at load time; invalid rows go to quarantine instead of aborting the whole batch when `--quarantine-out` is set.

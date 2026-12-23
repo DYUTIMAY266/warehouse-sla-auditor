@@ -134,7 +134,18 @@ def audit_command(
     if quarantine_out is not None:
         write_quarantine_csv(quarantine_out, quarantined)
 
-    ref_dt = datetime.fromisoformat(reference_time) if reference_time else None
+    if reference_time is not None:
+        try:
+            ref_dt = datetime.fromisoformat(reference_time)
+        except ValueError:
+            typer.echo(
+                "Error: --reference-time must be a valid ISO-8601 timestamp "
+                "(e.g. 2026-12-22T00:00:00Z).",
+                err=True,
+            )
+            raise typer.Exit(code=2)
+    else:
+        ref_dt = None
     config = AuditConfig(
         dwell_warning_hours=dwell_warning_hours,
         dwell_critical_hours=dwell_critical_hours,
