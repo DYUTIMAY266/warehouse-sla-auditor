@@ -28,6 +28,27 @@ def _compute_dwell_hours(record: ShipmentRecord, reference_now: datetime) -> flo
     return round(max(0.0, elapsed_hours), 4)
 
 
+def _resolve_severity(
+    dwell_hours: float,
+    critical_threshold: float,
+    warning_threshold: float,
+    sla_breached: bool,
+    sla_aware_alerts: bool,
+    effective_sla_limit: float,
+) -> SeverityLevel:
+    if dwell_hours >= critical_threshold and (
+        not sla_aware_alerts or dwell_hours > effective_sla_limit
+    ):
+        return "critical"
+    if sla_breached:
+        return "breach"
+    if dwell_hours >= warning_threshold and (
+        not sla_aware_alerts or dwell_hours > effective_sla_limit
+    ):
+        return "warning"
+    return "ok"
+
+
 def _evaluate_record(
     record: ShipmentRecord,
     config: AuditConfig,
@@ -68,18 +89,17 @@ def _evaluate_record(
         warning_threshold = max(warning_threshold, record.sla_target_hours)
         critical_threshold = max(critical_threshold, record.sla_target_hours)
 
-    severity: SeverityLevel = "ok"
-    if dwell_hours >= critical_threshold and (
-        not config.sla_aware_alerts or dwell_hours > effective_sla_limit
-    ):
-        severity = "critical"
+    severity = _resolve_severity(
+        dwell_hours=dwell_hours,
+        critical_threshold=critical_threshold,
+        warning_threshold=warning_threshold,
+        sla_breached=sla_breached,
+        sla_aware_alerts=config.sla_aware_alerts,
+        effective_sla_limit=effective_sla_limit,
+    )
+    if severity == "critical":
         reasons.append(f"Critical dwell >= {critical_threshold:.2f}h threshold")
-    elif sla_breached:
-        severity = "breach"
-    elif dwell_hours >= warning_threshold and (
-        not config.sla_aware_alerts or dwell_hours > effective_sla_limit
-    ):
-        severity = "warning"
+    elif severity == "warning":
         reasons.append(f"Warning dwell >= {warning_threshold:.2f}h threshold")
 
     return ShipmentFinding(
